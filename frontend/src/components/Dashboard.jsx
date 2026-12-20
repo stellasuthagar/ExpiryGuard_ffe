@@ -11,8 +11,7 @@ import {
 
 import SalesPage from '../pages/Sales'
 
-const API_URL = 'http://127.0.0.1:8000'
-
+const API_URL = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000';
 const navItems = [
   { label: 'Dashboard', path: '/dashboard', icon: LayoutDashboard },
   { label: 'Inventory', path: '/inventory', icon: Package },
