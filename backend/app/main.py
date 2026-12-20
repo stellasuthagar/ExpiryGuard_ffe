@@ -13,8 +13,6 @@ import jwt
 from fastapi import (
     FastAPI,
     Depends,
-    UploadFile,
-    File,
     HTTPException,
     status
 )
@@ -27,7 +25,7 @@ from sqlalchemy import inspect, text
 from .database import Base, engine, get_db
 from . import models
 from .models import Seller
-from .services.ocr_service import scan_grocery_package
+#from .services.ocr_service import scan_grocery_package
 
 
 # --------------------------------------------------
@@ -83,11 +81,16 @@ app = FastAPI(
 )
 
 
+# --------------------------------------------------
+# CORS CONFIGURATION
+# --------------------------------------------------
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
         "http://localhost:5173",
-        "http://127.0.0.1:5173"
+        "http://127.0.0.1:5173",
+        "https://expiryguard-frontend.vercel.app"
     ],
     allow_credentials=True,
     allow_methods=["*"],
@@ -376,52 +379,7 @@ def get_my_profile(
 # OCR ENDPOINT
 # --------------------------------------------------
 
-@app.post("/api/ocr/scan")
-async def scan_product_image(
-    file: UploadFile = File(...)
-):
-    if (
-        not file.content_type
-        or not file.content_type.startswith("image/")
-    ):
-        raise HTTPException(
-            status_code=400,
-            detail="Please upload a valid image."
-        )
-
-    image_bytes = await file.read()
-
-    if not image_bytes:
-        raise HTTPException(
-            status_code=400,
-            detail="The uploaded image is empty."
-        )
-
-    if len(image_bytes) > 10 * 1024 * 1024:
-        raise HTTPException(
-            status_code=400,
-            detail="Image size must be below 10 MB."
-        )
-
-    try:
-        result = scan_grocery_package(image_bytes)
-        return result
-
-    except ValueError as error:
-        raise HTTPException(
-            status_code=400,
-            detail=str(error)
-        )
-
-    except Exception as error:
-        print("OCR Error:", error)
-
-        raise HTTPException(
-            status_code=500,
-            detail="Unable to process the image. Please try another image."
-        )
-
-
+#
 # --------------------------------------------------
 # CREATE PRODUCT BATCH
 # --------------------------------------------------
