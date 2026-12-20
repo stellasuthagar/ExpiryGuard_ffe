@@ -1,0 +1,9 @@
+fastapi
+uvicorn
+sqlalchemy
+python-multipart
+Pillow
+easyocr
+opencv-python-headless
+numpy
+PyJWT
