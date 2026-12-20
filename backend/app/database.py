@@ -3,14 +3,17 @@ import os
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker, declarative_base
 
-# Use PostgreSQL in production and SQLite locally
-DATABASE_URL = os.getenv(
-    "DATABASE_URL",
-    "sqlite:///./expiryguard.db"
-)
+# Use an explicitly configured database URL if available.
+DATABASE_URL = os.getenv("DATABASE_URL")
 
-# Render PostgreSQL URLs may start with postgres://.
-# SQLAlchemy expects postgresql://.
+if not DATABASE_URL:
+    if os.getenv("VERCEL") == "1":
+        # Vercel's temporary writable storage
+        DATABASE_URL = "sqlite:////tmp/expiryguard.db"
+    else:
+        # Local development database
+        DATABASE_URL = "sqlite:///./expiryguard.db"
+
 if DATABASE_URL.startswith("postgres://"):
     DATABASE_URL = DATABASE_URL.replace(
         "postgres://",
