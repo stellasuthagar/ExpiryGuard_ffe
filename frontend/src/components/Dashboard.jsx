@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import {
@@ -154,7 +154,7 @@ function InfoCard({ icon: Icon, label, value }) {
   )
 }
 
-function DashboardHome({ products, seller }) {
+function DashboardHome({ products, seller, voiceAlertsEnabled, onToggleVoiceAlerts, isAutoSpeaking, onStopAutoSpeaking, voiceAlertMessage }) {
   const navigate = useNavigate()
   const [search, setSearch] = useState('')
 
@@ -309,6 +309,74 @@ function DashboardHome({ products, seller }) {
           </button>
         </div>
       </div>
+
+      <section className="mb-8 rounded-2xl border border-rose-100 bg-white p-5 shadow-sm md:p-6">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-3">
+            <div className="rounded-xl bg-rose-50 p-3 text-rose-700">
+              <AlertTriangle size={23} />
+            </div>
+            <div>
+              <h3 className="font-extrabold text-slate-800">Low-stock alerts</h3>
+              <p className="mt-1 text-sm text-slate-500">
+                {lowStock.length === 0
+                  ? 'All products are above their minimum stock levels.'
+                  : `${lowStock.length} product ${lowStock.length === 1 ? 'batch needs' : 'batches need'} restocking.`}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={onToggleVoiceAlerts}
+              className={`rounded-xl px-4 py-2.5 text-sm font-bold transition ${
+                voiceAlertsEnabled
+                  ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
+                  : 'bg-[#174b35] text-white hover:bg-[#103b29]'
+              }`}
+            >
+              {voiceAlertsEnabled ? '🔊 Voice alerts enabled' : '🔊 Enable voice alerts'}
+            </button>
+            {isAutoSpeaking && (
+              <button
+                type="button"
+                onClick={onStopAutoSpeaking}
+                className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-50"
+              >
+                Stop voice
+              </button>
+            )}
+          </div>
+        </div>
+
+        {voiceAlertMessage && (
+          <p role="status" className="mt-3 text-xs text-slate-500">{voiceAlertMessage}</p>
+        )}
+
+        {lowStock.length > 0 && (
+          <div className="mt-5 grid grid-cols-1 gap-3 md:grid-cols-2">
+            {lowStock.map(product => (
+              <div
+                key={product.id}
+                className="flex items-center justify-between gap-4 rounded-xl border border-rose-100 bg-rose-50/60 p-4"
+              >
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-bold text-slate-800">{product.name}</p>
+                  <p className="mt-1 text-xs text-slate-500">{product.batch}</p>
+                  <p className="mt-1 text-xs text-rose-700">
+                    Minimum stock: {product.minStock} units
+                  </p>
+                </div>
+                <div className="shrink-0 text-right">
+                  <p className="text-2xl font-extrabold text-rose-700">{product.quantity}</p>
+                  <p className="text-[11px] font-semibold text-rose-600">units left</p>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
 
       <SectionTitle
         title="Recent Inventory"
@@ -764,6 +832,10 @@ function Dashboard() {
   const [seller, setSeller] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [voiceAlertsEnabled, setVoiceAlertsEnabled] = useState(false)
+  const [isAutoSpeaking, setIsAutoSpeaking] = useState(false)
+  const [voiceAlertMessage, setVoiceAlertMessage] = useState('')
+  const announcedLowStockRef = useRef(new Set())
 
   const active = pageTitles[location.pathname] || 'Dashboard'
 
@@ -841,6 +913,79 @@ function Dashboard() {
 
   useEffect(() => {
     fetchProducts()
+  }, [location.pathname])
+
+  // Announce each product once when it enters the low-stock state.
+  // The seller must enable voice alerts with a button click first because browsers
+  // can block speech until the user interacts with the page.
+  useEffect(() => {
+    const currentLowStock = products.filter(product => product.quantity <= product.minStock)
+    const currentLowStockIds = new Set(currentLowStock.map(product => String(product.id)))
+
+    // If stock is replenished, allow a future low-stock event to be announced again.
+    announcedLowStockRef.current.forEach(id => {
+      if (!currentLowStockIds.has(id)) announcedLowStockRef.current.delete(id)
+    })
+
+    if (!voiceAlertsEnabled || currentLowStock.length === 0) return
+
+    if (!('speechSynthesis' in window) || !('SpeechSynthesisUtterance' in window)) {
+      setVoiceAlertMessage('Voice alerts are not supported in this browser. Please use Chrome or Edge.')
+      return
+    }
+
+    const newlyLowStock = currentLowStock.filter(product => {
+      const id = String(product.id)
+      if (announcedLowStockRef.current.has(id)) return false
+      announcedLowStockRef.current.add(id)
+      return true
+    })
+
+    if (newlyLowStock.length === 0) return
+
+    const announcement = newlyLowStock.map(product =>
+      `${product.name} has ${product.quantity} units remaining. The minimum stock level is ${product.minStock}.`
+    ).join(' ')
+
+    const utterance = new SpeechSynthesisUtterance(
+      `ExpiryGuard low stock alert. ${announcement}`
+    )
+    utterance.lang = 'en-IN'
+    utterance.rate = 0.95
+    utterance.pitch = 1
+    utterance.volume = 1
+    utterance.onstart = () => setIsAutoSpeaking(true)
+    utterance.onend = () => setIsAutoSpeaking(false)
+    utterance.onerror = () => {
+      setIsAutoSpeaking(false)
+      setVoiceAlertMessage('Could not play the voice alert. Check your device audio.')
+    }
+
+    setVoiceAlertMessage(`Voice alert announced for ${newlyLowStock.length} low-stock ${newlyLowStock.length === 1 ? 'product' : 'products'}.`)
+    setIsAutoSpeaking(true)
+    window.speechSynthesis.speak(utterance)
+  }, [products, voiceAlertsEnabled])
+
+  const toggleVoiceAlerts = () => {
+    setVoiceAlertMessage('')
+    setVoiceAlertsEnabled(enabled => {
+      if (enabled && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel()
+        setIsAutoSpeaking(false)
+      }
+      return !enabled
+    })
+  }
+
+  const stopAutoSpeaking = () => {
+    if ('speechSynthesis' in window) window.speechSynthesis.cancel()
+    setIsAutoSpeaking(false)
+  }
+
+  useEffect(() => {
+    return () => {
+      if ('speechSynthesis' in window) window.speechSynthesis.cancel()
+    }
   }, [])
 
   const renderPage = () => {
@@ -867,7 +1012,7 @@ function Dashboard() {
         return <SettingsPage seller={seller} />
 
       default:
-        return <DashboardHome products={products} seller={seller} />
+        return <DashboardHome products={products} seller={seller} voiceAlertsEnabled={voiceAlertsEnabled} onToggleVoiceAlerts={toggleVoiceAlerts} isAutoSpeaking={isAutoSpeaking} onStopAutoSpeaking={stopAutoSpeaking} voiceAlertMessage={voiceAlertMessage} />
     }
   }
 
